@@ -16,6 +16,16 @@ macOS 菜单栏听力暴露估算工具。它通过 CoreAudio process tap 读取
 
 默认使用 WHO 成人参考模式：`80 dBA × 40 小时/过去 7 天 = 100%`。设置中也可选择 `75 dBA × 40 小时`保守模式。数据按分钟聚合，仅保存在本机 `Application Support/VolumeMonitor` 中：分钟明细保留 8 周，每周汇总永久保留。
 
+## 模块结构
+
+代码按职责拆分为 5 个 SwiftPM 目标（自底向上单向依赖）：
+
+- `VolumeMonitorAtomics`：实时音频线程使用的 C 原子读写封装。
+- `VolumeMonitorCore`：纯领域逻辑与持久化，无 UI 或硬件采集依赖（`Models/`、`DSP/`、`Domain/`、`Storage/`、`Diagnostics/`）。
+- `VolumeMonitorAudio`：CoreAudio 系统音频 tap、默认输出设备监听、按 App 能量归因及统一的 `CoreAudioPropertyReader`。
+- `VolumeMonitorCalibration`：EM258 校准麦克风采集、Goertzel 频点分析、扫频测试音/粉红噪声播放与自动化测量引擎。
+- `VolumeMonitor`：macOS 可执行入口、CLI 自测、菜单栏与窗口协调、设计系统组件及各功能页（`App/`、`Monitoring/`、`DesignSystem/`、`Features/`）。
+
 ## 构建和验证
 
 ```bash

@@ -17,13 +17,37 @@ let package = Package(
             name: "VolumeMonitorAtomics",
             publicHeadersPath: "include"
         ),
+        .target(
+            name: "VolumeMonitorCore"
+        ),
+        .target(
+            name: "VolumeMonitorAudio",
+            dependencies: [
+                "VolumeMonitorAtomics",
+                "VolumeMonitorCore"
+            ]
+        ),
+        .target(
+            name: "VolumeMonitorCalibration",
+            dependencies: [
+                "VolumeMonitorCore",
+                "VolumeMonitorAudio"
+            ]
+        ),
         .executableTarget(
             name: "VolumeMonitor",
-            dependencies: ["VolumeMonitorAtomics"]
+            dependencies: [
+                "VolumeMonitorCore",
+                "VolumeMonitorAudio",
+                "VolumeMonitorCalibration"
+            ]
         ),
         .testTarget(
             name: "VolumeMonitorTests",
             dependencies: [
+                "VolumeMonitorCore",
+                "VolumeMonitorAudio",
+                "VolumeMonitorCalibration",
                 "VolumeMonitor",
                 .product(name: "Testing", package: "swift-testing")
             ]
