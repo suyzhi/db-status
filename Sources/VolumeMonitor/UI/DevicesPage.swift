@@ -15,6 +15,7 @@ struct DeviceCardInfo: Identifiable {
     let badgeStyle: BadgeStyle
     let facts: [(label: String, value: String)]
     let checks: [String]
+    let frequencyPoints: [FrequencyCalibrationPoint]
     let issue: String?
 }
 
@@ -47,6 +48,7 @@ final class DevicesModel: ObservableObject {
                 badgeStyle: .warning,
                 facts: [],
                 checks: [],
+                frequencyPoints: [],
                 issue: nil
             ))
         }
@@ -60,6 +62,7 @@ final class DevicesModel: ObservableObject {
         let isCurrent = profile.deviceUID == current.uid
         var facts: [(String, String)] = []
         var checks: [String] = []
+        var frequencyPoints: [FrequencyCalibrationPoint] = []
         var badge = "规格估算"
         var style = DeviceCardInfo.BadgeStyle.neutral
         var issue: String?
@@ -89,14 +92,15 @@ final class DevicesModel: ObservableObject {
         case .active(let calibration):
             if calibration.frequencyCalibrationUsable {
                 checks.append("频响 \(calibration.frequencyPoints.count) 点")
+                frequencyPoints = calibration.frequencyPoints
             }
             if calibration.volumeCalibrationUsable {
-                checks.append(calibration.volumeCurveCoversFullScale ? "音量曲线 25%~100%" : "音量曲线 30%~70%（旧版）")
+                checks.append(calibration.volumeCurveCoversFullScale ? "音量曲线 25%–100%" : "音量曲线 30%–70%（旧版）")
             }
             if calibration.absoluteCalibrationMode == .acousticReference,
                calibration.absoluteValidationIssue == nil,
                let reference = calibration.acousticReference {
-                checks.append("手机对标：\(reference.referenceDescription)")
+                checks.append("对标：\(reference.referenceDescription)")
                 facts.append(("50% 音量满幅", String(format: "%.1f dB SPL", reference.fullScaleRMSSPLAtReferenceVolume)))
                 badge = "实测绝对校准"
                 style = .measured
@@ -125,6 +129,7 @@ final class DevicesModel: ObservableObject {
             badgeStyle: style,
             facts: facts,
             checks: checks,
+            frequencyPoints: frequencyPoints,
             issue: issue
         )
     }
@@ -141,9 +146,23 @@ struct DevicesPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                PageHeader(title: "设备与校准", subtitle: "档案按 CoreAudio 设备 UID 绑定")
-                    .appearAnimation()
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("设备与校准")
+                            .font(.system(size: 20, weight: .semibold))
+                        Text("档案按 CoreAudio 设备 UID 绑定")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.inkTertiary)
+                    }
+                    Spacer()
+                    Button("导入档案…") { settings.importProfiles() }
+                        .controlSize(.regular)
+                    Button("导出档案…") { settings.exportProfiles() }
+                        .controlSize(.regular)
+                }
+                .appearAnimation()
+
                 ForEach(Array(devices.cards.enumerated()), id: \.element.id) { index, card in
                     DeviceCard(
                         card: card,
@@ -153,16 +172,17 @@ struct DevicesPage: View {
                     )
                     .appearAnimation(delay: 0.04 * Double(min(index + 1, 6)))
                 }
-                HStack(spacing: 8) {
-                    Button("导入档案…") { settings.importProfiles() }
-                    Button("导出档案…") { settings.exportProfiles() }
-                    Text("包含全部设备档案与 EM258 校准，换电脑导入即可。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.top, 4)
+
+                Text("导出的档案包含全部设备参数与 EM258 实测校准，换机直接导入即可。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.inkTertiary)
+                    .padding(.top, 2)
             }
-            .padding(24)
+            .padding(.horizontal, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 92)
+            .frame(maxWidth: 920)
+            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -174,84 +194,148 @@ private struct DeviceCard: View {
     let onEdit: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: card.isCurrent ? "headphones" : "hifispeaker")
-                    .font(.system(size: 20))
-                    .foregroundStyle(card.isCurrent ? Theme.accent : .secondary)
-                    .frame(width: 26)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(card.title).font(.system(size: 15, weight: .semibold))
-                    Text(card.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 14) {
+            // 顶部设备名、状态与操作按钮
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        if card.isCurrent {
+                            Circle()
+                                .fill(card.badgeStyle == .warning ? Theme.caution : Theme.safe)
+                                .frame(width: 7, height: 7)
+                        }
+                        Text(card.title)
+                            .font(.system(size: 15, weight: .semibold))
+                        Text(card.badge)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(badgeForeground)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(badgeBackground, in: Capsule())
+                    }
+                    Text(card.subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.inkTertiary)
+                        .lineLimit(1)
+                        .padding(.leading, card.isCurrent ? 15 : 0)
                 }
-                Spacer()
-                Text(card.badge)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(badgeForeground)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(badgeBackground, in: Capsule())
+                Spacer(minLength: 12)
+                actionButtons
             }
-            if !card.facts.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 4), spacing: 10) {
-                    ForEach(Array(card.facts.enumerated()), id: \.offset) { _, fact in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(fact.label).font(.caption).foregroundStyle(.secondary)
-                            Text(fact.value).font(.callout.monospacedDigit())
+
+            // 中部规格网格 + 可选 EM258 频响极细单色小曲线
+            if !card.facts.isEmpty || !card.frequencyPoints.isEmpty {
+                HairlineDivider()
+                if card.frequencyPoints.count >= 2 {
+                    HStack(alignment: .center, spacing: 20) {
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.flexible(), alignment: .leading),
+                                GridItem(.flexible(), alignment: .leading)
+                            ],
+                            spacing: 12
+                        ) {
+                            ForEach(Array(card.facts.enumerated()), id: \.offset) { _, fact in
+                                factItem(label: fact.label, value: fact.value)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        HairlineDivider(axis: .vertical)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("EM258 实测频响")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Theme.inkSecondary)
+                                Spacer()
+                                Text("\(card.frequencyPoints.count) 点")
+                                    .font(.system(size: 10.5).monospacedDigit())
+                                    .foregroundStyle(Theme.inkTertiary)
+                            }
+                            FrequencyResponseThumbnail(points: card.frequencyPoints)
+                        }
+                        .frame(width: 220)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: min(max(card.facts.count, 2), 4)),
+                        spacing: 12
+                    ) {
+                        ForEach(Array(card.facts.enumerated()), id: \.offset) { _, fact in
+                            factItem(label: fact.label, value: fact.value)
                         }
                     }
                 }
             }
-            if !card.checks.isEmpty {
-                HStack(spacing: 16) {
-                    ForEach(card.checks, id: \.self) { check in
-                        Label(check, systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(Theme.safe)
+
+            // 底部克制摘要行
+            if !card.checks.isEmpty || card.issue != nil || (!card.isCurrent && card.hasProfile) {
+                HairlineDivider()
+                VStack(alignment: .leading, spacing: 5) {
+                    if !card.checks.isEmpty {
+                        Text(card.checks.joined(separator: " · "))
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(Theme.inkSecondary)
                     }
-                }
-            }
-            if let issue = card.issue {
-                Label(issue, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(Theme.caution)
-            }
-            HStack(spacing: 8) {
-                if !card.hasProfile {
-                    Button("快速设置…", action: onQuickSetup).buttonStyle(.borderedProminent)
-                    Button("手动填写参数…", action: onEdit)
-                } else {
-                    if card.canCalibrate {
-                        Button(card.checks.isEmpty ? "开始校准…" : "重新校准…", action: onCalibrate)
-                            .buttonStyle(.borderedProminent)
+                    if let issue = card.issue {
+                        Label(issue, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.caution)
                     }
-                    Button("编辑参数…", action: onEdit)
-                    if !card.isCurrent {
-                        Text("切换到该设备后可以校准")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    if !card.isCurrent && card.hasProfile {
+                        Text("切换到该输出设备后可进行 EM258 校准")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.inkTertiary)
                     }
                 }
             }
         }
-        .card(padding: 16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(card.isCurrent ? Theme.accent.opacity(0.5) : .clear, lineWidth: 1.5)
-        )
+        .card(padding: 20)
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        HStack(spacing: 8) {
+            if !card.hasProfile {
+                Button("手动填写…", action: onEdit)
+                Button("快速设置…", action: onQuickSetup)
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("编辑参数…", action: onEdit)
+                if card.canCalibrate {
+                    Button(card.checks.isEmpty ? "开始校准…" : "重新校准…", action: onCalibrate)
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+    }
+
+    private func factItem(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.inkTertiary)
+            Text(value)
+                .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(.primary)
+        }
     }
 
     private var badgeBackground: Color {
         switch card.badgeStyle {
-        case .measured: Theme.safeChip
-        case .calibrated: Theme.accent
-        case .warning: Theme.cautionChip
-        case .neutral: Theme.track
+        case .warning: Theme.caution.opacity(0.14)
+        case .measured, .calibrated, .neutral: Theme.badgeFill
         }
     }
 
     private var badgeForeground: Color {
-        card.badgeStyle == .neutral ? .primary : .white
+        switch card.badgeStyle {
+        case .warning: Theme.caution
+        case .measured, .calibrated: Theme.ink
+        case .neutral: Theme.inkSecondary
+        }
     }
 }
 

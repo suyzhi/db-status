@@ -135,17 +135,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         timer?.tolerance = interval * 0.25
     }
 
+    private func updateRefreshInterval() {
+        let needsFastRefresh = monitor.model.popoverShown || monitor.model.mainWindowShown
+        setRefreshInterval(needsFastRefresh ? Self.popoverRefreshInterval : Self.backgroundRefreshInterval)
+    }
+
     func popoverWillShow(_ notification: Notification) {
         monitor.reloadDailyStats()
         monitor.model.set(\.popoverShown, true)
-        setRefreshInterval(Self.popoverRefreshInterval)
+        updateRefreshInterval()
     }
 
     /// 关闭动画一开始就停掉弹窗里的逐帧动画和 10 Hz 刷新：窗口淡出时系统不再取走画面，
     /// 这时再重绘会让主线程每帧干等约 100 ms，关弹窗、从弹窗打开主窗口都会卡半秒多。
     func popoverWillClose(_ notification: Notification) {
         monitor.model.set(\.popoverShown, false)
-        setRefreshInterval(Self.backgroundRefreshInterval)
+        updateRefreshInterval()
     }
 
     @objc private func windowDidBecomeKey(_ notification: Notification) {
@@ -263,7 +268,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 calibrationStore: calibrationStore,
                 outputMonitor: outputMonitor,
                 onShowCalibration: { [weak self] in self?.showCalibration() },
-                onWillShow: { [weak self] in self?.monitor.reloadDailyStats() }
+                onWillShow: { [weak self] in self?.monitor.reloadDailyStats() },
+                onVisibilityChanged: { [weak self] visible in
+                    guard let self else { return }
+                    monitor.model.set(\.mainWindowShown, visible)
+                    updateRefreshInterval()
+                }
             )
         }
     }

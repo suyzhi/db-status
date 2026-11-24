@@ -33,157 +33,321 @@ final class OverviewModel: ObservableObject {
 struct OverviewPage: View {
     @ObservedObject var live: LiveMonitorModel
     @ObservedObject var overview: OverviewModel
+    @StateObject private var selectedDayIndex = ViewState<Int?>(nil)
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "概览", subtitle: "\(live.mode.displayName) · \(Int(live.mode.baselineDBA)) dBA × 40 小时 = 100%")
-                    .appearAnimation()
-                HStack(alignment: .top, spacing: 14) {
-                    nowCard.appearAnimation(delay: 0.03)
-                    doseCard.appearAnimation(delay: 0.06)
-                    todayCard.appearAnimation(delay: 0.09)
+                PageHeader(
+                    title: "概览",
+                    subtitle: "\(live.mode.displayName) · \(Int(live.mode.baselineDBA)) dBA × 40 小时 = 100%"
+                )
+                .appearAnimation()
+
+                unifiedMonitoringSurface
+                    .appearAnimation(delay: 0.03)
+
+                HStack(alignment: .top, spacing: 16) {
+                    petalSurface
+                        .appearAnimation(delay: 0.07)
+                    sourcesAndMarkersSurface
+                        .frame(width: 280)
+                        .appearAnimation(delay: 0.1)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .top, spacing: 14) {
-                    petalCard.appearAnimation(delay: 0.12)
-                    VStack(spacing: 14) {
-                        sourcesCard
-                        markersCard
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 92)
+            .frame(maxWidth: 920)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    // MARK: - 顶部融合主监测区（替代三张零碎小卡片）
+
+    private var unifiedMonitoringSurface: some View {
+        HStack(alignment: .top, spacing: 20) {
+            // 左侧：实时大数字 + 30s 曲线 + 49 刻度精密标尺
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Text("现在 · \(live.deviceName)")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.inkSecondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(monitoringMeta)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(Theme.inkTertiary)
+                        .lineLimit(1)
+                }
+
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(live.displayLevel.map { "\(Int($0.rounded()))" } ?? "--")
+                                .font(.system(size: 50, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(live.displayLevel == nil ? .tertiary : .primary)
+                                .contentTransition(.numericText(value: live.displayLevel ?? 0))
+                                .animation(.easeOut(duration: 0.15), value: live.displayLevel.map { Int($0.rounded()) })
+                            Text("dBA")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.inkSecondary)
+                        }
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(live.isActive ? (live.zone?.color ?? Theme.safe) : Theme.inkTertiary)
+                                .frame(width: 6, height: 6)
+                            if let zone = live.zone {
+                                Text(zone.label)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(zone.color)
+                                    .animation(.easeInOut(duration: 0.25), value: zone)
+                            } else {
+                                Text(live.stateText)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Theme.inkSecondary)
+                            }
+                        }
                     }
-                    .frame(width: 250)
-                    .appearAnimation(delay: 0.15)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                    Sparkline(
+                        samples: live.samples,
+                        paused: !live.mainWindowShown,
+                        showThresholdLabel: true
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .padding(.top, 2)
+                }
+
+                LevelMeter(
+                    level: live.level,
+                    peakLevel: live.peakLevel,
+                    showPointer: true
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HairlineDivider(axis: .vertical)
+
+            // 右侧：7 天累计暴露 + 今日统计
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("过去 7 天暴露")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.inkSecondary)
+                        Spacer()
+                        Text(live.doseStatus)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.inkTertiary)
+                    }
+                    Text(Formatters.percent(live.doseFraction * 100))
+                        .font(.system(size: 32, weight: .semibold).monospacedDigit())
+                        .contentTransition(.numericText(value: live.doseFraction))
+                    ProgressTrack(
+                        fraction: live.doseFraction,
+                        height: 3,
+                        color: Theme.doseColor(for: live.doseFraction)
+                    )
+                }
+
+                Spacer(minLength: 14)
+                HairlineDivider()
+                Spacer(minLength: 14)
+
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("今天")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.inkSecondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(String(format: "%.1f", live.todaySeconds / 3_600))
+                                .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                                .contentTransition(.numericText(value: live.todaySeconds))
+                            Text("小时")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.inkSecondary)
+                        }
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(live.todayLevel.map { String(format: "平均 %.1f dBA", $0) } ?? "暂无记录")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(Theme.inkSecondary)
+                        if let todayDose = live.days.last?.dosePercent(mode: live.mode) {
+                            Text("当日 \(Formatters.percent(todayDose, digits: 1))")
+                                .font(.system(size: 10.5).monospacedDigit())
+                                .foregroundStyle(Theme.inkTertiary)
+                        }
+                    }
                 }
             }
-            .padding(24)
+            .frame(width: 248, alignment: .leading)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .card(padding: 20)
     }
 
-    private var nowCard: some View {
+    private var monitoringMeta: String {
+        let shortSubtitle: String
+        if let separator = live.subtitle.range(of: " · ") {
+            shortSubtitle = String(live.subtitle[separator.upperBound...])
+        } else {
+            shortSubtitle = live.subtitle
+        }
+        var parts: [String] = []
+        if !shortSubtitle.isEmpty { parts.append(shortSubtitle) }
+        if let volume = live.volumePercent { parts.append("\(volume)%") }
+        return parts.isEmpty ? live.stateText : parts.joined(separator: " · ")
+    }
+
+    // MARK: - 极简几何 7 天花瓣图
+
+    private var petalSurface: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("现在").font(.caption).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(live.displayLevel.map { "\(Int($0.rounded()))" } ?? "--")
-                    .font(.system(size: 34, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: live.displayLevel ?? 0))
-                    .animation(.easeOut(duration: 0.15), value: live.displayLevel.map { Int($0.rounded()) })
-                Text("dBA").foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("最近 7 天")
+                    .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                if let zone = live.zone {
-                    Text(zone.label)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(zone.chipColor, in: Capsule())
-                        .animation(.easeInOut(duration: 0.3), value: zone)
-                }
-            }
-            Text("\(live.deviceName) · \(live.stateText)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .card()
-    }
-
-    private var doseCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("过去 7 天暴露").font(.caption).foregroundStyle(.secondary)
-            Text(Formatters.percent(live.doseFraction * 100))
-                .font(.system(size: 34, weight: .semibold).monospacedDigit())
-                .contentTransition(.numericText(value: live.doseFraction))
-            ProgressTrack(fraction: live.doseFraction)
-            Text(live.doseStatus).font(.caption).foregroundStyle(.secondary)
-        }
-        .card()
-    }
-
-    private var todayCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("今天").font(.caption).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(String(format: "%.1f", live.todaySeconds / 3_600))
-                    .font(.system(size: 34, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: live.todaySeconds))
-                Text("小时").foregroundStyle(.secondary)
-            }
-            Text(live.todayLevel.map { String(format: "平均 %.1f dBA", $0) } ?? "今天还没有收听记录")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .card()
-    }
-
-    private var petalCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("最近 7 天").font(.system(size: 13, weight: .semibold))
-                Spacer()
-                if let first = live.days.first, let last = live.days.last {
-                    Text("\(Formatters.monthDay(first.day)) – \(Formatters.monthDay(last.day))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if let detail = selectedDayDetail {
+                    Text(detail)
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .foregroundStyle(Theme.inkSecondary)
+                        .lineLimit(1)
                 }
             }
             if live.days.isEmpty {
-                Text("暂无记录").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 300)
+                Text("暂无记录")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.inkTertiary)
+                    .frame(maxWidth: .infinity, minHeight: 280)
             } else {
-                PetalChart(days: live.days, mode: live.mode)
-                    .frame(height: 320)
-                Text("花瓣长度 = 当天收听时长，数字为当天暴露 %")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .card()
-    }
-
-    private var sourcesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("本周来源").font(.system(size: 13, weight: .semibold))
-            if overview.appShares.isEmpty {
-                Text("本周还没有记录").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(Array(overview.appShares.enumerated()), id: \.offset) { _, item in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(item.name).foregroundStyle(item.unknown ? .secondary : .primary)
-                        Spacer()
-                        Text(Formatters.percent(item.fraction * 100, digits: 0)).monospacedDigit()
-                            .foregroundStyle(item.unknown ? .secondary : .primary)
+                PetalChart(
+                    days: live.days,
+                    mode: live.mode,
+                    selectedIndex: selectedDayIndex.value,
+                    onSelectIndex: { selectedDayIndex.value = $0 }
+                )
+                .frame(height: 280)
+                HStack {
+                    Text("花瓣长度对应收听时长 · 悬停或点击日期查看")
+                    Spacer()
+                    if let first = live.days.first, let last = live.days.last {
+                        Text("\(Formatters.monthDay(first.day)) – \(Formatters.monthDay(last.day))")
+                            .monospacedDigit()
                     }
-                    .font(.caption)
-                    ProgressTrack(
-                        fraction: item.fraction,
-                        height: 5,
-                        color: item.unknown ? Color.secondary.opacity(0.5) : Theme.accent
-                    )
                 }
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.inkTertiary)
             }
         }
-        .card()
+        .card(padding: 20)
     }
 
-    private var markersCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("数据标记").font(.system(size: 13, weight: .semibold))
-            if overview.annotations.isEmpty {
-                Text("测量口径变化（校准、偏移）会记在这里").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(overview.annotations) { annotation in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Formatters.monthDay(annotation.date)) · \(annotation.title)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.marker)
-                    Text(annotation.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(4)
+    private var selectedDayDetail: String? {
+        guard !live.days.isEmpty else { return nil }
+        let idx: Int
+        if let chosen = selectedDayIndex.value, live.days.indices.contains(chosen) {
+            idx = chosen
+        } else {
+            idx = live.days.count - 1
+        }
+        let day = live.days[idx]
+        let isToday = idx == live.days.count - 1
+        let dayLabel = isToday ? "今天" : "周\(Formatters.weekday(day.day))"
+        var parts = [
+            "\(dayLabel)（\(Formatters.monthDay(day.day))）",
+            Formatters.shortHours(day.seconds)
+        ]
+        if let avg = day.equivalentLevelDBA {
+            parts.append(String(format: "均 %.1f dBA", avg))
+        }
+        parts.append(Formatters.percent(day.dosePercent(mode: live.mode), digits: 1))
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - 右下合并面板（本周来源 + 0.5pt 分割线 + 数据标记）
+
+    private var sourcesAndMarkersSurface: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("本周来源")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    if overview.week.listeningSeconds > 0 {
+                        Text(Formatters.hours(overview.week.listeningSeconds))
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(Theme.inkTertiary)
+                    }
+                }
+                if overview.appShares.isEmpty {
+                    Text("本周暂无记录")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.inkTertiary)
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(Array(overview.appShares.enumerated()), id: \.offset) { index, item in
+                            let opacity = item.unknown ? 0.16 : max(0.32, 1.0 - Double(index) * 0.18)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(item.name)
+                                        .foregroundStyle(item.unknown ? Theme.inkTertiary : .primary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(Formatters.percent(item.fraction * 100, digits: 0))
+                                        .monospacedDigit()
+                                        .foregroundStyle(item.unknown ? Theme.inkTertiary : Theme.inkSecondary)
+                                }
+                                .font(.system(size: 11.5))
+                                ProgressTrack(
+                                    fraction: item.fraction,
+                                    height: 3,
+                                    color: Theme.ink.opacity(opacity)
+                                )
+                            }
+                        }
+                    }
                 }
             }
+
+            HairlineDivider()
+                .padding(.vertical, 16)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("数据标记")
+                    .font(.system(size: 13, weight: .semibold))
+                if overview.annotations.isEmpty {
+                    Text("校准与口径变化记录于此")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.inkTertiary)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(overview.annotations) { annotation in
+                            HStack(alignment: .top, spacing: 8) {
+                                Circle()
+                                    .fill(Theme.inkSecondary)
+                                    .frame(width: 4.5, height: 4.5)
+                                    .padding(.top, 5)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(Formatters.monthDay(annotation.date)) · \(annotation.title)")
+                                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(.primary)
+                                    Text(annotation.detail)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Theme.inkTertiary)
+                                        .lineLimit(3)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .card()
+        .card(padding: 20)
     }
 }

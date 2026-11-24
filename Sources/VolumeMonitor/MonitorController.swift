@@ -16,8 +16,11 @@ final class LiveMonitorModel: ObservableObject {
 
     /// 实时声级（Fast 计权，随刷新频率变化），用于电平条和迷你波形。
     @Published var level: Double?
+    /// 最近 2.5 秒内的衰减峰值（用于精密标尺的峰值刻度）。
+    @Published var peakLevel: Double?
     /// 显示用数字：每秒更新一次的 1 秒等效声级（LAeq,1s），像声级计一样读得清。
     @Published var displayLevel: Double?
+    @Published var volumePercent: Int?
     @Published var stateText = "正在启动"
     @Published var isActive = false
     @Published var deviceName = "—"
@@ -33,6 +36,8 @@ final class LiveMonitorModel: ObservableObject {
     @Published var monitoringEnabled = true
     /// 弹窗正在显示（关闭动画开始即为 false）；不显示时弹窗里的持续动画全部暂停。
     @Published var popoverShown = false
+    /// 主窗口是否可见；用于控制概览页实时波形动画与刷新频率。
+    @Published var mainWindowShown = false
 
     var zone: LevelZone? { displayLevel.map(LevelZone.init(dBA:)) }
 
@@ -177,6 +182,7 @@ final class MonitorController {
         let level = estimate.map { Double($0.estimatedLevelDBA) }
         model.set(\.level, level)
         updateDisplayLevel(level, now: now)
+        model.set(\.volumePercent, device.volumeScalar.map { Int(($0 * 100).rounded()) })
         model.set(\.monitoringEnabled, preferences.monitoringEnabled)
         model.set(\.mode, preferences.exposureMode)
         model.set(\.deviceName, device.name ?? "无输出设备")
@@ -186,6 +192,9 @@ final class MonitorController {
         var samples = model.samples.filter { now.timeIntervalSince($0.date) <= Self.sparklineWindow + 1 }
         samples.append(LevelSample(date: now, level: level))
         model.samples = samples
+        let peakCutoff = now.addingTimeInterval(-2.5)
+        let peak = samples.lazy.filter { $0.date >= peakCutoff }.compactMap(\.level).max()
+        model.set(\.peakLevel, peak)
 
         if now.timeIntervalSince(lastStatsDate) >= 15 {
             lastStatsDate = now

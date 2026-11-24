@@ -9,28 +9,56 @@ final class ViewState<Value>: ObservableObject {
     init(_ value: Value) { self.value = value }
 }
 
-/// 全应用统一的颜色与声级分区。浅色/深色各一套，跟随系统外观。
+/// 全应用统一的纯中性 macOS 视觉令牌。浅色 / 深色各一套，严格跟随系统外观；
+/// 90% 画面为无色偏黑白灰，仅在声级分区与关键状态处使用克制语义色。
 enum Theme {
-    static let safe = dynamic(light: 0x237055, dark: 0x4CC491)
-    static let caution = dynamic(light: 0x8F5500, dark: 0xF2A33A)
-    static let loud = dynamic(light: 0xB8322A, dark: 0xFF6A5C)
-    static let accent = dynamic(light: 0x0062C4, dark: 0x4DA3FF)
-    static let petal = dynamic(light: 0xE3A086, dark: 0x9C5A43)
-    static let petalToday = dynamic(light: 0xC15F3C, dark: 0xE08A66)
-    static let marker = dynamic(light: 0x6A3FB5, dark: 0xB79BFF)
-    static let track = dynamic(light: 0xE9E9EE, dark: 0x3A3A40)
-    static let card = Color(nsColor: .controlBackgroundColor)
-    static let cardStroke = dynamic(light: 0xE3E3E8, dark: 0x3A3A3F)
+    // 语义声级色（Apple 级克制饱和度，浅/深色分别校对比度）
+    static let safe = dynamic(light: 0x248A3D, dark: 0x30D158)
+    static let caution = dynamic(light: 0xB25000, dark: 0xFF9F0A)
+    static let loud = dynamic(light: 0xD70015, dark: 0xFF453A)
 
-    /// 声级色块上的白字需要更深的底色（对比度 ≥ 4.5:1），深色模式也用同一组。
-    static let safeChip = Color(hex: 0x237055)
-    static let cautionChip = Color(hex: 0x8F5500)
-    static let loudChip = Color(hex: 0xB8322A)
+    // 主交互强调色（供校准向导与必要系统强调使用）
+    static let accent = dynamic(light: 0x0071E3, dark: 0x0A84FF)
+
+    // 纯正无色偏中性灰阶（针对 macOS 毛玻璃弹窗提高对比度，保证文字与刻度清晰锐利）
+    static let windowBackground = dynamic(light: 0xF5F5F7, dark: 0x161618)
+    static let popoverBackdrop = dynamicAlpha(light: 0xFAFAFC, lightAlpha: 0.78, dark: 0x1A1A1D, darkAlpha: 0.78)
+    static let card = dynamic(light: 0xFFFFFF, dark: 0x1E1E21)
+    static let cardStroke = dynamicAlpha(light: 0x000000, lightAlpha: 0.10, dark: 0xFFFFFF, darkAlpha: 0.12)
+    static let hairline = dynamicAlpha(light: 0x000000, lightAlpha: 0.14, dark: 0xFFFFFF, darkAlpha: 0.16)
+    static let footerTint = dynamicAlpha(light: 0x000000, lightAlpha: 0.04, dark: 0xFFFFFF, darkAlpha: 0.045)
+    static let hoverFill = dynamicAlpha(light: 0x000000, lightAlpha: 0.08, dark: 0xFFFFFF, darkAlpha: 0.12)
+    static let badgeFill = dynamicAlpha(light: 0x000000, lightAlpha: 0.08, dark: 0xFFFFFF, darkAlpha: 0.12)
+
+    static let ink = Color(nsColor: .labelColor)
+    static let inkSecondary = dynamic(light: 0x424247, dark: 0xBEBEC4)
+    static let inkTertiary = dynamic(light: 0x5C5C62, dark: 0x98989F)
+    static let track = dynamicAlpha(light: 0x000000, lightAlpha: 0.16, dark: 0xFFFFFF, darkAlpha: 0.20)
+    static let tickUnlit = dynamicAlpha(light: 0x000000, lightAlpha: 0.25, dark: 0xFFFFFF, darkAlpha: 0.28)
+
+    // 兼容现有引用（花瓣与标记全面转为克制中性灰阶）
+    static let petal = dynamicAlpha(light: 0x000000, lightAlpha: 0.13, dark: 0xFFFFFF, darkAlpha: 0.16)
+    static let petalToday = ink
+    static let marker = inkSecondary
+
+    static let safeChip = Color(hex: 0x248A3D)
+    static let cautionChip = Color(hex: 0xB25000)
+    static let loudChip = Color(hex: 0xD70015)
+
+    static func doseColor(for fraction: Double) -> Color {
+        if fraction >= 1.0 { return loud }
+        if fraction >= 0.8 { return caution }
+        return ink
+    }
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        dynamicAlpha(light: light, lightAlpha: 1, dark: dark, darkAlpha: 1)
+    }
+
+    private static func dynamicAlpha(light: UInt32, lightAlpha: CGFloat, dark: UInt32, darkAlpha: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(hex: isDark ? dark : light)
+            return NSColor(hex: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
         })
     }
 }
@@ -93,34 +121,50 @@ extension Color {
 }
 
 extension NSColor {
-    convenience init(hex: UInt32) {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(
             srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255,
-            alpha: 1
+            alpha: alpha
         )
     }
 }
 
-/// 统一的卡片外观。
+/// 0.5pt 发丝分割线，用于去框化轻层级排版。
+struct HairlineDivider: View {
+    enum Axis { case horizontal, vertical }
+    var axis: Axis = .horizontal
+
+    var body: some View {
+        Rectangle()
+            .fill(Theme.hairline)
+            .frame(
+                width: axis == .vertical ? 0.5 : nil,
+                height: axis == .horizontal ? 0.5 : nil
+            )
+    }
+}
+
+/// 克制的轻层级卡片外观：极轻底面抬升 + 0.5pt 发丝边 + 微弱环境投影。
 struct CardBackground: ViewModifier {
-    var padding: CGFloat = 14
+    var padding: CGFloat = 18
 
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Theme.cardStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Theme.cardStroke, lineWidth: 0.5)
             )
+            .shadow(color: Color.black.opacity(0.03), radius: 2, y: 1)
     }
 }
 
 extension View {
-    func card(padding: CGFloat = 14) -> some View {
+    func card(padding: CGFloat = 18) -> some View {
         modifier(CardBackground(padding: padding))
     }
 
@@ -186,12 +230,12 @@ private struct AppearAnimation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(visible.value || reduceMotion ? 1 : 0)
-            .offset(y: visible.value || reduceMotion ? 0 : 8)
+            .offset(y: visible.value || reduceMotion ? 0 : 6)
             .onReveal(
                 reset: { withoutAnimation { visible.value = false } },
                 reveal: {
                     guard !reduceMotion else { return }
-                    withAnimation(.easeOut(duration: 0.3).delay(delay)) {
+                    withAnimation(.easeOut(duration: 0.26).delay(delay)) {
                         visible.value = true
                     }
                 }
@@ -207,7 +251,7 @@ enum Formatters {
     }
 
     static func shortHours(_ seconds: Double) -> String {
-        String(format: "%.1f h", seconds / 3_600)
+        String(format: "%.1fh", seconds / 3_600)
     }
 
     static func percent(_ value: Double, digits: Int = 1) -> String {
@@ -221,7 +265,7 @@ enum Formatters {
     }
 
     /// DateFormatter 只做格式化时线程安全；复用一个，避免每次渲染新建（新建很慢）。
-    nonisolated(unsafe) private static let monthDayFormatter: DateFormatter = {
+    private static let monthDayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日"

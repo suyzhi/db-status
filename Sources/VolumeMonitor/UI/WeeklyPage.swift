@@ -29,7 +29,6 @@ final class WeeklySummaryViewModel: ObservableObject {
 
     /// 归档在启动时和每小时做一次；这里只读存档和本周实时数据，打开页面不卡。
     func reload() {
-        // 只在真的变化时发布，避免每次打开窗口都让整页重新计算。
         let newCurrent = store.currentWeek()
         if newCurrent != current { current = newCurrent }
         let newArchived = Array(store.archivedWeeks.reversed())
@@ -60,70 +59,108 @@ struct WeeklySummaryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 PageHeader(
                     title: "每周小结",
-                    subtitle: "\(viewModel.mode.displayName)：\(Int(viewModel.mode.baselineDBA)) dBA × 40 小时 = 100% · 每周汇总永久保留"
+                    subtitle: "\(viewModel.mode.displayName) · \(Int(viewModel.mode.baselineDBA)) dBA × 40 小时 = 100% · 永久保留"
                 )
                 .appearAnimation()
-                trendChart
-                    .card()
+
+                trendSurface
                     .appearAnimation(delay: 0.04)
+
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
                     WeekCard(week: viewModel.current, inProgress: true, viewModel: viewModel)
-                        .appearAnimation(delay: 0.05)
+                        .appearAnimation(delay: 0.06)
                     ForEach(Array(viewModel.archived.enumerated()), id: \.element.id) { index, week in
                         WeekCard(week: week, inProgress: false, viewModel: viewModel)
-                            .appearAnimation(delay: 0.05 + 0.03 * Double(min(index + 1, 3)))
+                            .appearAnimation(delay: 0.06 + 0.03 * Double(min(index + 1, 3)))
                     }
                 }
+
                 if viewModel.archived.isEmpty {
-                    Text("第一周结束后，这里会出现历史小结。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("第一周结束后，历史小结会记录在这里。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.inkTertiary)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 92)
+            .frame(maxWidth: 920)
+            .frame(maxWidth: .infinity)
         }
         .onReveal(
             reset: { withoutAnimation { grown.value = false } },
             reveal: {
                 guard !reduceMotion else { return withoutAnimation { grown.value = true } }
                 DispatchQueue.main.async {
-                    withAnimation(.easeOut(duration: 0.45)) { grown.value = true }
+                    withAnimation(.easeOut(duration: 0.42)) { grown.value = true }
                 }
             }
         )
     }
 
-    private var trendChart: some View {
+    private var trendSurface: some View {
         let weeks = viewModel.chartWeeks
         let peak = weeks.map { $0.dosePercent(mode: viewModel.mode) }.max() ?? 0
-        return Chart {
-            ForEach(weeks) { week in
-                BarMark(
-                    x: .value("周", week.weekStart, unit: .weekOfYear),
-                    y: .value("暴露 %", week.dosePercent(mode: viewModel.mode))
-                )
-                .foregroundStyle(week.id == viewModel.current.id ? Theme.accent.opacity(0.45) : Theme.accent)
-                .cornerRadius(4)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("每周暴露趋势")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text("最近 \(weeks.count) 周\(peak >= 50 ? " · 虚线为 100% 参考上限" : "")")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Theme.inkTertiary)
             }
-            if peak >= 50 {
-                RuleMark(y: .value("上限", 100))
-                    .foregroundStyle(Theme.loud.opacity(0.6))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            }
-        }
-        .chartYScale(domain: 0...max(peak * 1.2, 1))
 
-        .chartYAxisLabel("每周暴露 %")
-        // Charts 按环境日历分周；不指定会按周日开始，与汇总的周一起始错开。
-        .environment(\.calendar, WeeklySummaryBuilder.calendar)
-        .frame(height: 160)
-        // 从下往上揭开：图表只画一次，动画只改遮罩，不让图表在每一帧重新渲染（那样会卡）。
-        .mask(alignment: .bottom) {
-            Rectangle().frame(height: grown.value ? nil : 0)
+            Chart {
+                ForEach(weeks) { week in
+                    let dose = week.dosePercent(mode: viewModel.mode)
+                    let isCurrent = week.id == viewModel.current.id
+                    BarMark(
+                        x: .value("周", week.weekStart, unit: .weekOfYear),
+                        y: .value("暴露 %", dose)
+                    )
+                    .foregroundStyle(barColor(dose: dose, isCurrent: isCurrent))
+                    .cornerRadius(3)
+                }
+                if peak >= 50 {
+                    RuleMark(y: .value("上限", 100))
+                        .foregroundStyle(Theme.loud.opacity(0.55))
+                        .lineStyle(StrokeStyle(lineWidth: 0.9, dash: [3, 3]))
+                }
+            }
+            .chartYScale(domain: 0...max(peak * 1.18, 1))
+            .chartYAxis {
+                AxisMarks(position: .leading) { _ in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                        .foregroundStyle(Theme.hairline)
+                    AxisValueLabel()
+                        .font(.system(size: 9.5).monospacedDigit())
+                        .foregroundStyle(Theme.inkTertiary)
+                }
+            }
+            .chartXAxis {
+                AxisMarks { _ in
+                    AxisValueLabel()
+                        .font(.system(size: 9.5).monospacedDigit())
+                        .foregroundStyle(Theme.inkTertiary)
+                }
+            }
+            .environment(\.calendar, WeeklySummaryBuilder.calendar)
+            .frame(height: 152)
+            .mask(alignment: .bottom) {
+                Rectangle().frame(height: grown.value ? nil : 0)
+            }
         }
+        .card(padding: 20)
+    }
+
+    private func barColor(dose: Double, isCurrent: Bool) -> Color {
+        if dose >= 100 { return Theme.loud }
+        if dose >= 80 { return Theme.caution }
+        return isCurrent ? Theme.ink : Theme.ink.opacity(0.22)
     }
 }
 
@@ -135,63 +172,105 @@ private struct WeekCard: View {
     private static let weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let dose = week.dosePercent(mode: viewModel.mode)
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(dateRange).font(.headline)
-                if inProgress {
-                    Text("进行中").font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(dateRange)
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    if inProgress {
+                        Text("进行中")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.inkTertiary)
+                    }
                 }
                 Spacer()
-                Text(String(format: "%.1f%%", week.dosePercent(mode: viewModel.mode)))
-                    .font(.title3.bold())
-                    .monospacedDigit()
-                    .foregroundStyle(doseColor)
+                Text(String(format: "%.1f%%", dose))
+                    .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Theme.doseColor(for: dose / 100))
             }
+
+            ProgressTrack(
+                fraction: dose / 100,
+                height: 2.5,
+                color: Theme.doseColor(for: dose / 100)
+            )
+
             if week.listeningSeconds <= 0 {
-                Text("这一周没有可信的声暴露记录").font(.callout).foregroundStyle(.secondary)
+                Text("暂无可信声暴露记录")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.inkTertiary)
             } else {
-                Text(overview).font(.callout).monospacedDigit()
-                if let loudest = week.loudestDay {
-                    Text(String(
-                        format: "最响的一天：%@（平均 %.1f dBA，%@）",
-                        Self.weekdays[loudest.index],
-                        loudest.levelDBA ?? 0,
-                        Self.hoursText(loudest.seconds)
-                    ))
-                    .font(.callout)
-                    .monospacedDigit()
+                // 三联等宽数字行（去嵌套框）
+                HStack(spacing: 12) {
+                    metricCell(label: "收听", value: Self.shortHours(week.listeningSeconds))
+                    metricCell(
+                        label: "平均",
+                        value: week.equivalentLevelDBA.map { String(format: "%.1f dBA", $0) } ?? "--"
+                    )
+                    metricCell(
+                        label: "峰值",
+                        value: week.maxLAF.map { String(format: "%.0f dBA", $0) } ?? "--"
+                    )
                 }
-                if !appLine.isEmpty {
-                    Text("来源：\(appLine)").font(.callout)
+
+                HairlineDivider()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    if let loudest = week.loudestDay {
+                        Text(String(
+                            format: "最响 · %@ · %.1f dBA · %@",
+                            Self.weekdays[loudest.index],
+                            loudest.levelDBA ?? 0,
+                            Self.shortHours(loudest.seconds)
+                        ))
+                        .lineLimit(1)
+                    }
+                    if !appLine.isEmpty {
+                        Text("来源 · \(appLine)")
+                            .lineLimit(1)
+                    }
+                    if significantDevices.count > 1 {
+                        Text("设备 · \(deviceLine)")
+                            .foregroundStyle(Theme.inkTertiary)
+                            .lineLimit(1)
+                    }
                 }
-                if significantDevices.count > 1 {
-                    Text("设备：\(deviceLine)").font(.caption).foregroundStyle(.secondary)
-                }
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(Theme.inkSecondary)
             }
-            ForEach(viewModel.annotations(in: week)) { annotation in
-                Text("◆ \(annotation.date.formatted(.dateTime.month().day())) \(annotation.title)：\(annotation.detail)")
-                    .font(.caption)
-                    .foregroundStyle(Theme.marker)
+
+            let notes = viewModel.annotations(in: week)
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(notes) { annotation in
+                        Text("◆ \(Formatters.monthDay(annotation.date)) \(annotation.title)：\(annotation.detail)")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.inkTertiary)
+                            .lineLimit(2)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .card()
+        .card(padding: 18)
+    }
+
+    private func metricCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.inkTertiary)
+            Text(value)
+                .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(.primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var dateRange: String {
         let end = week.weekStart.addingTimeInterval(6 * 24 * 60 * 60)
         return "\(Formatters.monthDay(week.weekStart)) – \(Formatters.monthDay(end))"
-    }
-
-    private var overview: String {
-        var parts = ["收听 \(Self.hoursText(week.listeningSeconds))"]
-        if let level = week.equivalentLevelDBA {
-            parts.append(String(format: "平均 %.1f dBA", level))
-        }
-        if let maxLAF = week.maxLAF {
-            parts.append(String(format: "最响一刻 %.0f dBA", maxLAF))
-        }
-        return parts.joined(separator: " · ")
     }
 
     private var appLine: String {
@@ -207,7 +286,6 @@ private struct WeekCard: View {
         return items.joined(separator: " · ")
     }
 
-    /// 占比不足 1% 的设备不列出。
     private var significantDevices: [(key: String, value: Double)] {
         guard week.energy > 0 else { return [] }
         return week.deviceEnergy
@@ -221,14 +299,9 @@ private struct WeekCard: View {
             .joined(separator: " · ")
     }
 
-    private var doseColor: Color {
-        let dose = week.dosePercent(mode: viewModel.mode)
-        return dose >= 100 ? .red : dose >= 80 ? .orange : .primary
-    }
-
-    private static func hoursText(_ seconds: Double) -> String {
+    private static func shortHours(_ seconds: Double) -> String {
         seconds >= 3_600
-            ? String(format: "%.1f 小时", seconds / 3_600)
+            ? String(format: "%.1fh", seconds / 3_600)
             : String(format: "%.0f 分钟", seconds / 60)
     }
 
