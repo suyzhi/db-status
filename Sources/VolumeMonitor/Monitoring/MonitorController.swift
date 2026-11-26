@@ -140,9 +140,6 @@ final class MonitorController {
         var samples = model.samples.filter { now.timeIntervalSince($0.date) <= Self.sparklineWindow + 1 }
         samples.append(LevelSample(date: now, level: level))
         model.samples = samples
-        let peakCutoff = now.addingTimeInterval(-2.5)
-        let peak = samples.lazy.filter { $0.date >= peakCutoff }.compactMap(\.level).max()
-        model.set(\.peakLevel, peak)
 
         if now.timeIntervalSince(lastStatsDate) >= 15 {
             lastStatsDate = now

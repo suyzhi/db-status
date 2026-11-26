@@ -122,10 +122,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setRefreshInterval(_ interval: TimeInterval) {
         guard refreshTimer?.timeInterval != interval else { return }
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refreshData() }
         }
-        refreshTimer?.tolerance = interval * 0.25
+        timer.tolerance = interval * 0.25
+        // 注册到 .common 模式，确保在滚动、拖拽或菜单事件追踪期间实时读数与波形不会停顿。
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
     }
 
     private func updateRefreshInterval() {

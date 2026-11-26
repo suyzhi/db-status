@@ -95,8 +95,8 @@ struct OverviewPage: View {
 
                 LevelMeter(
                     level: live.level,
-                    peakLevel: live.peakLevel,
-                    showPointer: true
+                    showPointer: true,
+                    paused: !live.mainWindowShown
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)

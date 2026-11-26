@@ -1,7 +1,7 @@
 import SwiftUI
 import VolumeMonitorCore
 
-/// 极简几何花瓣图：纯中性灰阶水滴几何 + 今日单色焦点 + 极细同心参考环。
+/// 极简几何花瓣图：纯中性灰阶圆胶囊花瓣 + 今日单色焦点 + 极细同心参考环。
 /// 悬停或点击任意花瓣/星期标签可切换中心读数与外部详情。
 struct PetalChart: View {
     let days: [DailyExposureStat]
@@ -67,14 +67,18 @@ struct PetalChart: View {
                     }
                 }
 
-                // 7 片雕塑感水滴几何花瓣
+                // 7 片极简圆胶囊花瓣
                 ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
                     let isToday = index == days.count - 1
                     let isSelected = index == activeIndex
                     let angleDeg = -90.0 + Double(index) * 360.0 / Double(max(days.count, 1))
                     let angleRad = angleDeg * .pi / 180
-                    let targetLength = max(16, CGFloat(day.seconds / longestSeconds) * (maxPetal - 6))
-                    let length = bloomed.value ? targetLength : 4
+                    let petalGap: CGFloat = 4
+                    let startRadius = innerRadius + petalGap
+                    let thickness: CGFloat = isToday ? 17 : 15.5
+                    let scaledLength = CGFloat(day.seconds / longestSeconds) * (maxPetal - 6) - petalGap
+                    let targetLength = max(thickness, scaledLength)
+                    let length = bloomed.value ? targetLength : 6
 
                     let fill: Color = isToday
                         ? Theme.ink.opacity(0.90)
@@ -83,16 +87,16 @@ struct PetalChart: View {
                         ? Theme.ink
                         : (isSelected ? Theme.ink.opacity(0.52) : Theme.ink.opacity(0.14))
 
-                    TeardropPetal(innerRadius: innerRadius - 2, length: length, tipWidth: isToday ? 11.5 : 10.5)
+                    CapsulePetal(innerRadius: startRadius, length: length, thickness: thickness)
                         .fill(fill)
                         .overlay(
-                            TeardropPetal(innerRadius: innerRadius - 2, length: length, tipWidth: isToday ? 11.5 : 10.5)
-                                .stroke(stroke, lineWidth: 0.75)
+                            CapsulePetal(innerRadius: startRadius, length: length, thickness: thickness)
+                                .strokeBorder(stroke, lineWidth: 0.75)
                         )
                         .rotationEffect(.degrees(angleDeg))
                         .position(center)
                         .contentShape(
-                            TeardropPetal(innerRadius: innerRadius - 2, length: max(targetLength, 26), tipWidth: 14)
+                            CapsulePetal(innerRadius: startRadius, length: max(targetLength, 24), thickness: 20)
                                 .rotation(.degrees(angleDeg))
                         )
                         .onTapGesture { onSelectIndex?(index) }
@@ -162,36 +166,37 @@ struct PetalChart: View {
     }
 }
 
-/// 从中心向右水平延伸的水滴形几何花瓣，配合 rotationEffect 围绕圆心排布。
-private struct TeardropPetal: Shape {
+/// 从中心向右水平延伸的圆胶囊花瓣，配合 rotationEffect 围绕圆心排布。
+struct CapsulePetal: InsettableShape {
     var innerRadius: CGFloat
     var length: CGFloat
-    var tipWidth: CGFloat
+    var thickness: CGFloat
+    var insetAmount: CGFloat = 0
 
     var animatableData: CGFloat {
         get { length }
         set { length = newValue }
     }
 
+    func inset(by amount: CGFloat) -> CapsulePetal {
+        var copy = self
+        copy.insetAmount += amount
+        return copy
+    }
+
     func path(in rect: CGRect) -> Path {
         let cx = rect.midX
         let cy = rect.midY
-        let x0 = cx + innerRadius
-        let xEnd = x0 + max(length, 2)
-        let baseHalf: CGFloat = 3.0
-        var path = Path()
-        path.move(to: CGPoint(x: x0, y: cy - baseHalf))
-        path.addCurve(
-            to: CGPoint(x: xEnd, y: cy),
-            control1: CGPoint(x: x0 + length * 0.42, y: cy - tipWidth),
-            control2: CGPoint(x: x0 + length * 0.84, y: cy - tipWidth * 0.92)
-        )
-        path.addCurve(
-            to: CGPoint(x: x0, y: cy + baseHalf),
-            control1: CGPoint(x: x0 + length * 0.84, y: cy + tipWidth * 0.92),
-            control2: CGPoint(x: x0 + length * 0.42, y: cy + tipWidth)
-        )
-        path.closeSubpath()
-        return path
+        let rawWidth = max(length, 2)
+        let rawHeight = max(thickness, 2)
+        let capsuleRect = CGRect(
+            x: cx + innerRadius,
+            y: cy - rawHeight / 2,
+            width: rawWidth,
+            height: rawHeight
+        ).insetBy(dx: insetAmount, dy: insetAmount)
+        guard capsuleRect.width > 0, capsuleRect.height > 0 else { return Path() }
+        let radius = min(capsuleRect.width, capsuleRect.height) / 2
+        return Path(roundedRect: capsuleRect, cornerRadius: radius, style: .circular)
     }
 }

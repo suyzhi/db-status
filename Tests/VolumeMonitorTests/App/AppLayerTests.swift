@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 import VolumeMonitorCore
 @testable import VolumeMonitor
@@ -58,5 +60,32 @@ private final class RecordingAlertDeliverer: ExposureAlertDelivering {
         )
         #expect(summary.doseFraction >= 1.0)
         #expect(deliverer.deliveredThresholds == [1.0])
+    }
+
+    @Test func capsulePetalProducesRoundedCapsuleBoundsAndSupportsInsetAndAnimation() {
+        let rect = CGRect(x: 0, y: 0, width: 280, height: 280)
+        var petal = CapsulePetal(innerRadius: 30, length: 64, thickness: 16)
+        let bounds = petal.path(in: rect).boundingRect
+
+        #expect(abs(bounds.minX - 170) < 0.01)
+        #expect(abs(bounds.maxX - 234) < 0.01)
+        #expect(abs(bounds.minY - 132) < 0.01)
+        #expect(abs(bounds.maxY - 148) < 0.01)
+
+        // 圆胶囊两端应为圆弧，外接矩形四个直角顶点不在路径内，中轴左右端点在路径内。
+        let path = petal.path(in: rect)
+        #expect(!path.contains(CGPoint(x: bounds.minX + 0.5, y: bounds.minY + 0.5)))
+        #expect(!path.contains(CGPoint(x: bounds.maxX - 0.5, y: bounds.maxY - 0.5)))
+        #expect(path.contains(CGPoint(x: bounds.minX + 2, y: bounds.midY)))
+        #expect(path.contains(CGPoint(x: bounds.maxX - 2, y: bounds.midY)))
+
+        // InsettableShape 内缩后宽高按 2*inset 缩小，且 animatableData 驱动长度变化。
+        let insetBounds = petal.inset(by: 1).path(in: rect).boundingRect
+        #expect(abs(insetBounds.width - 62) < 0.01)
+        #expect(abs(insetBounds.height - 14) < 0.01)
+
+        petal.animatableData = 24
+        let shrunkBounds = petal.path(in: rect).boundingRect
+        #expect(abs(shrunkBounds.width - 24) < 0.01)
     }
 }

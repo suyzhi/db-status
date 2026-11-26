@@ -19,6 +19,8 @@ struct PopoverView: View {
     @ObservedObject var model: LiveMonitorModel
     let actions: PopoverActions
     @StateObject private var hoveredDay = ViewState<DailyExposureStat?>(nil)
+    @StateObject private var showingMoreMenu = ViewState(false)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +47,51 @@ struct PopoverView: View {
         }
         .frame(width: 332)
         .background(Theme.popoverBackdrop)
+        .overlay {
+            if showingMoreMenu.value {
+                PopoverMoreMenuOverlay(
+                    actions: actions,
+                    onDismiss: dismissMoreMenu,
+                    onSelectAction: selectMoreMenuAction
+                )
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottomTrailing))
+                    )
+            }
+        }
+        .onChange(of: model.popoverShown) {
+            if !model.popoverShown && showingMoreMenu.value {
+                withoutAnimation { showingMoreMenu.value = false }
+            }
+        }
+    }
+
+    private func toggleMoreMenu() {
+        if reduceMotion {
+            showingMoreMenu.value.toggle()
+        } else {
+            withAnimation(.easeOut(duration: 0.14)) {
+                showingMoreMenu.value.toggle()
+            }
+        }
+    }
+
+    private func dismissMoreMenu() {
+        guard showingMoreMenu.value else { return }
+        if reduceMotion {
+            showingMoreMenu.value = false
+        } else {
+            withAnimation(.easeOut(duration: 0.12)) {
+                showingMoreMenu.value = false
+            }
+        }
+    }
+
+    private func selectMoreMenuAction(_ action: () -> Void) {
+        withoutAnimation { showingMoreMenu.value = false }
+        action()
     }
 
     // MARK: - 顶部设备栏
@@ -117,8 +164,8 @@ struct PopoverView: View {
 
             LevelMeter(
                 level: model.level,
-                peakLevel: model.peakLevel,
-                showPointer: true
+                showPointer: true,
+                paused: !model.popoverShown
             )
 
             if let notice = model.notice {
@@ -263,7 +310,7 @@ struct PopoverView: View {
                     .frame(height: 14)
                     .padding(.horizontal, 4)
                 PopoverFooterTextButton(title: "主窗口", systemName: nil, action: actions.showOverview)
-                PopoverFooterMoreMenu(actions: actions)
+                PopoverFooterMoreButton(isOpen: showingMoreMenu.value, action: toggleMoreMenu)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
